@@ -1,0 +1,62 @@
+name: Build and Deploy Cocos2d-x Web Port
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build-web:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Game Repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build python3
+
+      - name: Setup Emscripten SDK
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: '2.0.34' # Recommended version for Cocos2d-x Wasm forks
+
+      - name: Configure and Compile to WebAssembly
+        run: |
+          mkdir -p build-web
+          cd build-web
+          emcmake cmake .. -G Ninja -DCMAKE_BUILD_TYPE=Release
+          ninja
+
+      - name: Prepare Web Artifact
+        run: |
+          mkdir -p public
+          # Copy compiled HTML, JS, WASM, and preloaded data files
+          cp build-web/bin/*/*.html public/index.html 2>/dev/null || cp build-web/bin/*.html public/index.html
+          cp build-web/bin/*/*.js public/ 2>/dev/null || cp build-web/bin/*.js public/
+          cp build-web/bin/*/*.wasm public/ 2>/dev/null || cp build-web/bin/*.wasm public/
+          cp build-web/bin/*/*.data public/ 2>/dev/null || cp build-web/bin/*.data public/ || true
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: './public'
+
+  deploy-web:
+    needs: build-web
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
